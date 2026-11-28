@@ -4841,7 +4841,7 @@ body.dark-mode.fx-scrolled > nav{background:rgba(10,20,36,.93)!important;}
             <div id="df-months-grid" class="fee-months-grid"></div>
             <label class="p-lbl" style="margin-top:10px;">Note to Student</label>
             <input id="df-note" placeholder="e.g. Please clear dues before 10th">
-            <button class="btn btn-green" onclick="dfSaveFees()" style="margin-top:6px;"><span data-icon="save" data-icon-size="15" style="vertical-align:-3px;margin-right:6px;"></span>Save Fee Records</button>
+            <button class="btn btn-green" id="dfSaveBtn" onclick="dfSaveFees()" style="margin-top:6px;"><span data-icon="save" data-icon-size="15" style="vertical-align:-3px;margin-right:6px;"></span>Save Fee Records</button>
             <p id="df-fee-msg" style="font-size:12px;font-weight:600;display:none;padding:8px 12px;border-radius:8px;margin-top:6px;"></p>
           </div>
 
@@ -6782,16 +6782,21 @@ function renderStudentDashboardHome(stu) {
 
 /* ═══════════ v7 · DONUT CHARTS (real data only) ═══════════ */
 function stuDonut(segs, size, stroke, big, small) {
+  /* v37: segments are laid end-to-end from real values only. Butt caps and no artificial gaps, so the ring closes exactly (360deg). */
   const r = (size - stroke) / 2, c = 2 * Math.PI * r, mid = size / 2;
-  const vis = segs.filter(x => x.v > 0), tot = vis.reduce((n, x) => n + x.v, 0), multi = vis.length > 1, g = multi ? stroke * 0.35 : 0;
-  let off = 0, arcs = '';
-  vis.forEach(x => {
-    const full = c * x.v / tot;
-    if (!multi) arcs += `<circle class="dn-arc" cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${x.c}" stroke-width="${stroke}"/>`;
-    else { const len = Math.max(0.01, full - g - stroke), start = off + (g + stroke) / 2;
-      arcs += `<circle class="dn-arc" cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${x.c}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-start}"/>`; }
-    off += full;
-  });
+  const vis = segs.filter(x => x && isFinite(x.v) && x.v > 0), tot = vis.reduce((n, x) => n + x.v, 0);
+  let arcs = '';
+  if (tot > 0) {
+    let cum = 0;
+    vis.forEach((x, i) => {
+      const start = c * cum / tot;
+      cum += x.v;
+      const end = i === vis.length - 1 ? c : c * cum / tot;   /* last segment ends exactly at the circumference */
+      const len = end - start;
+      if (vis.length === 1) arcs += `<circle class="dn-arc" cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${x.c}" stroke-width="${stroke}"/>`;
+      else arcs += `<circle class="dn-arc" cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${x.c}" stroke-width="${stroke}" stroke-linecap="butt" stroke-dasharray="${len.toFixed(4)} ${(c - len).toFixed(4)}" stroke-dashoffset="${(-start).toFixed(4)}"/>`;
+    });
+  }
   return `<div class="dn" style="width:${size}px;height:${size}px;"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(-90deg);" aria-hidden="true"><circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="var(--db-border)" stroke-opacity=".7" stroke-width="${stroke}"/>${arcs}</svg>` +
     `<div class="dn-c"><b style="font-size:${Math.round(size * (String(big).length > 4 ? .17 : .25))}px;">${big}</b><span style="font-size:${Math.max(10, Math.round(size * .13))}px;">${small}</span></div></div>`;
 }
@@ -7478,7 +7483,7 @@ function acRefreshActive() {
 }
 /* Which sections a role may open — mirrors the drawer rules so bell/dashboard shortcuts cannot bypass them */
 function adminRouteAllowed(id) {
-  if (!curAdminData) return true;
+  if (!curAdminData) return curUser === 'admin';   /* v39: only the primary admin session; students/parents/signed-out may not open staff sections */
   if (['at-admins', 'at-events', 'at-timetable', 'at-enquiries', 'at-staffatt', 'at-complaints', 'at-school'].includes(id)) return false;
   if (id === 'at-notice') return hasPerm('notice');
   return true;
@@ -7606,7 +7611,7 @@ function renderTeacherDashboard(el) {
   const subj = new Set();   /* subjects this teacher is listed for in the timetable (real data only) */
   Object.values(allTimetable || {}).forEach(days => Object.values(days || {}).forEach(d => ttList(d).forEach(p => { if (meN && String(p.teacher || '').toLowerCase().trim() === meN && p.subject) subj.add(p.subject); })));
   el.className = 'stu-dashboard';
-  el.innerHTML = `<div class="stu-dash-inner">
+  el.innerHTML = `<div class="stu-dash-inner tch-home">
     ${hmHeader(name, me.role === 'coordinator' ? 'Coordinator' : 'Teacher', (allowed.length ? allowed.map(axEsc).join(', ') : 'No class assigned') + (subj.size ? ' · ' + [...subj].map(axEsc).join(', ') : ''))}
     ${allowed.length ? '' : acNoClass()}
     <div class="hm-cols"><div class="hm-main">
@@ -7621,7 +7626,7 @@ function renderTeacherDashboard(el) {
         <div class="stu-quick-card ring-card" onclick="${hmGo('at-attendance', 'Attendance')}"><div id="admAttRing">${stuRing(null, 44, 5, 'var(--db-green)')}</div><div class="stu-qc-ring-body"><div class="stu-qc-title">Today’s attendance</div><div class="stu-qc-val" id="admAttSub">${stSt === 'error' ? 'Couldn’t load' : 'Checking…'}</div><div class="stu-qc-sub" id="admAttSub2"></div></div></div>
       </div></section>
       <section class="hm-blk" style="--o:3"><div class="hm-sec"><h3>Quick actions</h3></div>
-      <div class="hm-qgrid tch">${hmQa('calendar-check', 'c-green', 'Mark Attendance', 'hmAtt()').replace('class="hm-qa"', 'class="hm-qa pri wide"')}${hmQa('bar-chart', 'c-orange', 'Add Result', hmGo('at-results', 'Results'))}${hmQa('book-open', 'c-blue', 'Study Material', hmGo('at-study', 'Study Material'))}${hmQa('help-circle', 'c-purple', 'View Doubts', hmGo('at-doubts', 'Doubts'))}</div></section>
+      <div class="hm-qgrid tch">${hmQa('calendar-check', 'c-green', 'Mark Attendance', 'hmAtt()').replace('class="hm-qa"', 'class="hm-qa pri"')}${hmQa('bar-chart', 'c-orange', 'Add Result', hmGo('at-results', 'Results'))}${hmQa('book-open', 'c-blue', 'Study Material', hmGo('at-study', 'Study Material'))}${hmQa('help-circle', 'c-purple', 'View Doubts', hmGo('at-doubts', 'Doubts'))}</div></section>
       <section class="hm-blk" style="--o:5"><div class="hm-list" style="margin-top:14px;">${hmRow({ cls: 'c-blue', ic: 'clock', title: 'Full timetable', desc: 'See all your periods', btn: 'Open', act: hmGo('at-myschedule', 'My Timetable') })}</div></section>
     </div></div></div>`;
   if (stSt !== 'ok') return;
@@ -7734,6 +7739,7 @@ function resBulkRecalc() {
 }
 function resBulkSave() {
   if (curAdminData && !hasPerm('add-res')) { acToast('You do not have permission to add results.', 'err'); return; }
+  if ((window.__bwsFailedClasses || []).length) { acToast('Students for ' + window.__bwsFailedClasses.join(', ') + ' could not be loaded, so results were not saved. Fix your class assignment first.', 'err'); return; }
   const total = Number(resBulk.total), date = document.getElementById('rbDate').value;
   if (!resBulk.subject || !resBulk.test) { acToast('Choose subject and test first.', 'err'); return; }
   if (!total || total < 1) { acToast('Enter the total marks.', 'err'); return; }
@@ -7899,12 +7905,12 @@ students.forEach(s => { try { dueTotal += stuFeeTotalsBase(s).totalDue; } catch 
       ${card('c-orange', 'credit-card', 'Fees pending', v(feeDue), (dueTotal && !curAdminData ? '\u20B9' + dueTotal.toLocaleString('en-IN') + ' due' : 'Students with dues'), hmGo('at-dashfee', 'Fees'))}
     </div>
     <div class="hm-cols"><div class="hm-main">
-      <section class="hm-blk" style="--o:1"><div class="hm-sec"><h3>School pulse</h3></div>
+      <section class="hm-blk" style="--o:3"><div class="hm-sec"><h3>School pulse</h3></div>
       <div id="admPulse">${pulseHtml()}</div></section>
-      <section class="hm-blk" style="--o:3"><div class="hm-sec"><h3>Needs attention</h3></div>
+      <section class="hm-blk" style="--o:2"><div class="hm-sec"><h3>Needs attention</h3></div>
       <div id="admActions">${pendHtml()}</div></section>
     </div><div class="hm-side">
-      <section class="hm-blk" style="--o:2"><div class="hm-sec"><h3>Quick actions</h3></div>
+      <section class="hm-blk" style="--o:1"><div class="hm-sec"><h3>Quick actions</h3></div>
       <div class="hm-qgrid adm">${hmQa('plus', 'c-blue', 'Add Student', hmGo('at-students', 'Students') + ';admScrollAdd()').replace('class="hm-qa"', 'class="hm-qa pri"')}${hmQa('bar-chart', 'c-green', 'Enter Result', hmGo('at-results', 'Results')).replace('class="hm-qa"', 'class="hm-qa pri"')}${hmQa('grad-cap', 'c-purple', 'Add Teacher', hmGo('at-admins', 'Teachers / Staff'))}${hmQa('bell', 'c-orange', 'Create Notice', hmGo('at-notice', 'Notifications'))}${hmQa('credit-card', 'c-orange', 'Manage Fees', hmGo('at-dashfee', 'Fees'))}${hmQa('clipboard', 'c-purple', 'Create Exam', hmGo('at-exams', 'Exams'))}</div></section>
       <section class="hm-blk" style="--o:4"><div class="hm-sec"><h3>Recent activity</h3><button type="button" class="ac-link" onclick="${hmGo('at-settings', 'Settings')}">View all →</button></div>
       <div class="hm-list" id="admRecent"><div class="hm-note">Loading…</div></div></section>
@@ -9921,7 +9927,7 @@ function isPrimaryAdmin() { return curUser === 'admin' && !curAdminData; }
 
 /** Check if current sub-admin has a permission */
 function hasPerm(key) {
-  if (!curAdminData) return true; // primary admin has all
+  if (!curAdminData) return curUser === 'admin'; // primary admin has all; a student/parent/signed-out session has none (v39)
   return !!(curAdminData.permissions && curAdminData.permissions[key]);
 }
 
@@ -10640,7 +10646,8 @@ function dfLoadStudent() {
 
   // Show editor
   document.getElementById('df-editor-wrap').style.display = 'block';
-  document.getElementById('df-stu-name2').innerText = stu.name;
+  document.getElementById('df-stu-name2').innerText = stu.name + (stu.class ? ' · ' + stu.class : '');
+  try { const m0 = document.getElementById('df-fee-msg'); if (m0) m0.style.display = 'none'; } catch (e) {}
   try { const dt = document.getElementById('bwsLgDate'); if (dt) dt.value = axToday(); bwsLgSay(true, ''); bwsLedgerRender(); } catch (e) { console.warn('ledger:', e); }
 
   // Fill dashboard fields
@@ -10709,31 +10716,35 @@ function dfSaveDashboard() {
     });
 }
 
+let dfSaveBusy = false;
 function dfSaveFees() {
-  if (!dfCurrentKey) return;
+  if (!dfCurrentKey || dfSaveBusy) return;
   if (curAdminData && !hasPerm('edit-stu')) { alert('No permission to edit students.'); return; }
   const FEE_MONTHS = ['April','May','June','July','August','September','October','November','December','January','February','March'];
+  const stuNow = allStudents[dfCurrentKey] || {}, who = (stuNow.name || 'student') + (stuNow.class ? ' (' + stuNow.class + ')' : '');
+  const msg = document.getElementById('df-fee-msg'), btn = document.getElementById('dfSaveBtn');
+  const say = (ok, t) => { msg.style.cssText = 'display:block;background:' + (ok ? '#E6F4EA;color:#188038;' : '#FCE8E6;color:#D93025;'); msg.innerText = t; };
   const monthlyFee = document.getElementById('df-monthly').value.trim();
   const annualFee  = document.getElementById('df-annual').value.trim();
   const note       = document.getElementById('df-note').value.trim();
+  /* amounts must be blank or a non-negative number */
+  for (const [lbl, v] of [['Monthly fee', monthlyFee], ['Annual fee', annualFee]]) {
+    if (v !== '' && (!isFinite(Number(v)) || Number(v) < 0)) { say(false, lbl + ' must be a number, 0 or more.'); return; }
+  }
   const months     = {};
   FEE_MONTHS.forEach(m => {
     const val = document.getElementById('df-month-' + m)?.value;
     if (val) months[m] = val;
   });
+  dfSaveBusy = true; if (btn) btn.disabled = true; say(true, 'Saving fee records for ' + who + '…');
   db.ref('students/' + dfCurrentKey + '/feeData').set({ monthlyFee, annualFee, note, months })
     .then(() => {
       bwsFinMirror([dfCurrentKey]);
-      logActivity('edit', `Updated fee records for ${allStudents[dfCurrentKey]?.name}`);
-      const msg = document.getElementById('df-fee-msg');
-      msg.style.cssText = 'display:block;background:#E6F4EA;color:#188038;';
-      msg.innerText = 'Fee records saved!';
+      logActivity('edit', `Updated fee records for ${stuNow.name}`);
+      say(true, 'Fee records saved for ' + who + '.');
     })
-    .catch(e => {
-      const msg = document.getElementById('df-fee-msg');
-      msg.style.cssText = 'display:block;background:#FCE8E6;color:#D93025;';
-      msg.innerText = 'Error: ' + e.message;
-    });
+    .catch(e => { say(false, 'Not saved for ' + who + ': ' + (e && e.message ? e.message : 'please check your connection and try again.')); })
+    .then(() => { dfSaveBusy = false; if (btn) btn.disabled = false; });
 }
 
 /* ═══════════════════════════════════════════
@@ -11109,6 +11120,7 @@ function axLoadMark() {
   axCls = cls; axDate = date;
   if (!cls || !date) { axRenderMark('idle'); return; }
   if (!getAllowedClasses().includes(cls)) { axRenderMark('error', 'You are not assigned to manage ' + cls + '.'); return; }
+  if ((window.__bwsFailedClasses || []).includes(cls)) { axRenderMark('error', 'Students for ' + cls + ' could not be loaded, so attendance cannot be marked safely. See the red warning, or ask the admin to re-save your class assignment.'); return; }
   if (date > axToday()) { axRenderMark('error', 'Attendance cannot be marked for a future date. Pick today or an earlier date.'); return; }
   const seq = ++axLoadSeq;
   axRenderMark('loading');
@@ -11216,6 +11228,7 @@ async function attSave() {
   const cls = axCls, date = axDate;
   if (!cls || !date) { axShowMsg('err', 'Select a class and date first.'); return; }
   if (!getAllowedClasses().includes(cls)) { axShowMsg('err', 'You are not assigned to manage ' + cls + '.'); return; }
+  if ((window.__bwsFailedClasses || []).includes(cls)) { axShowMsg('err', 'Students for ' + cls + ' could not be loaded, so nothing was saved. Ask the admin to re-save your class assignment.'); return; }
   if (date > axToday()) { axShowMsg('err', 'Attendance cannot be saved for a future date.'); return; }
   if (!axRoster.length) { axShowMsg('err', 'There are no students in ' + cls + ' to save.'); return; }
   const dirty = axDirtyIds();
@@ -14160,7 +14173,8 @@ const BWSMIG = (function () {
         Object.keys(src).forEach(k => { o[k] = apply(src[k], F && F[k], C[k]); });
         cb({ val: () => o }); window.bwsSyncSoon();
       };
-      db.ref('students').on(ev, sn => { S = sn.val() || {}; emit(); }, eb);
+      /* v40: a teacher reads only the classes the admin assigned (one query per class); admin keeps the full list */
+      (ROLE === 'teacher' && window.bwsScopedImpl ? window.bwsScopedImpl('students', 'class') : db.ref('students')).on(ev, sn => { S = sn.val() || {}; emit(); }, eb);
       if (isAdminRole()) {
         db.ref('studentFinance').on('value', sn => { F = sn.val() || {}; emit(); }, e => soft('studentFinance', e));
         db.ref('parentContacts').on('value', sn => { C = sn.val() || {}; emit(); }, e => soft('parentContacts', e));
@@ -14631,17 +14645,43 @@ const BWSMIG = (function () {
 
   /* 1 ▸ Scoped reads. Rules cannot filter a list, so students ask for "my children's records" and
         teachers ask for "my classes' leave requests". Same data shape as before, so no screen changes. */
-  function multi(path, field, valuesP) {
-    const uniq = a => Array.from(new Set(a || [])), live = [];
+  /* A failed class query must never leave a quietly incomplete list.
+     opts.partial (used for a teacher's student list): the classes that loaded are shown, the classes that failed are named in a
+     visible warning and recorded in window.__bwsFailedClasses so attendance / result saving refuses them. If every class fails the
+     normal error path runs. Without opts the behaviour is unchanged (all-or-nothing). */
+  function bwsClassFail(classes, errs) {
+    window.__bwsFailedClasses = classes.slice();
+    let el = document.getElementById('bwsClassFail');
+    if (!classes.length) { if (el) el.remove(); return; }
+    const me = window.bwsMe && window.bwsMe(), rec = (typeof allSubAdmins !== 'undefined' && allSubAdmins && allSubAdmins[me]) || {};
+    const unsynced = classes.filter(c => !(rec.classMap && rec.classMap[c] === true));
+    const why = unsynced.length ? ' ' + unsynced.join(', ') + (unsynced.length > 1 ? ' are' : ' is') + ' not in your server-side class list yet.' : '';
+    const txt = 'Couldn\u2019t load students for ' + classes.join(', ') + '.' + why + ' Ask the admin to re-save your class assignment (Teachers \u203A edit), then reopen the app.';
+    if (!el) { el = document.createElement('div'); el.id = 'bwsClassFail'; el.setAttribute('role', 'alert');
+      el.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:99998;background:#B3261E;color:#fff;border-radius:12px;padding:10px 12px;font:600 13px/1.4 Inter,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.28);display:flex;gap:10px;align-items:flex-start;';
+      document.body.appendChild(el); }
+    el.innerHTML = '<div style="flex:1;"></div><button type="button" aria-label="Dismiss" style="background:transparent;border:0;color:#fff;font-size:18px;line-height:1;min-width:32px;min-height:32px;">\u2715</button>';
+    el.firstChild.textContent = txt; el.lastChild.onclick = () => el.remove();
+    try { console.error('class query failed:', classes, errs); } catch (e) {}
+  }
+  function multi(path, field, valuesP, opts) {
+    const uniq = a => Array.from(new Set(a || [])), live = [], partial = !!(opts && opts.partial);
     return {
       on(ev, cb, eb) {
         Promise.resolve(valuesP()).then(vals => {
-          vals = uniq(vals); const store = {}, seen = {};
+          vals = uniq(vals); const store = {}, seen = {}, failed = {};
           if (!vals.length) { cb({ val: () => null }); return; }
+          const settled = () => Object.keys(seen).length + Object.keys(failed).length === vals.length;
+          const fire = () => {
+            if (!settled()) return;
+            const bad = Object.keys(failed);
+            if (partial) bwsClassFail(bad, failed);
+            if (partial && bad.length === vals.length) { if (eb) eb(failed[bad[0]]); return; }   // nothing loaded at all: normal error path
+            cb({ val: () => { const m = mergeAll(store); return Object.keys(m).length ? m : null; } });
+          };
           vals.forEach(v => { const r = db.ref(path).orderByChild(field).equalTo(v); live.push(r); r.on('value', sn => {
-            store[v] = sn.val() || {}; seen[v] = 1;
-            if (Object.keys(seen).length === vals.length) cb({ val: () => { const m = mergeAll(store); return Object.keys(m).length ? m : null; } });
-          }, e => { if (eb) eb(e); }); });
+            store[v] = sn.val() || {}; seen[v] = 1; delete failed[v]; fire();
+          }, e => { if (partial) { delete store[v]; delete seen[v]; failed[v] = e; fire(); } else if (eb) eb(e); }); });
         }).catch(e => { if (eb) eb(e); });
       },
       off() { live.splice(0).forEach(r => { try { r.off(); } catch (e) {} }); },
@@ -14658,8 +14698,8 @@ const BWSMIG = (function () {
     if (r === 'student') return BY_CLASS ? multi(path, 'class', () => window.bwsMyClasses()) : multi(path, field, () => window.bwsSibs());
     if (r === 'teacher') {
       if (path === 'paymentClaims') return none;                       // teachers have no access to payment claims
-      if (path === 'leaveRequests' || BY_CLASS)                         // teachers read only the classes they are assigned to
-        return multi(path, 'class', () => window.bwsMyTeacherClasses());
+      if (path === 'leaveRequests' || path === 'students' || BY_CLASS)  // teachers read only the classes they are assigned to
+        return multi(path, 'class', () => window.bwsMyTeacherClasses(), path === 'students' ? { partial: true } : undefined);
     }
     return db.ref(path);
   };
@@ -15499,6 +15539,25 @@ const BWSMIG = (function () {
   window.bwsV36test = { aVisible, aStatus, aLive, hwLabel, hwCanEdit };
 })();
 
+/* v39 — defence in depth for staff-only actions.
+   These handlers are reachable from the browser console (they are exported for onclick). Several had no role check of their own,
+   and the shared checks treat "no teacher record" as "primary admin". This wraps the exported handlers so a student, parent or
+   signed-out session is refused client-side. It does NOT replace Firebase rules, which remain the real enforcement. */
+(function () {
+  const isAdm = () => curUser === 'admin' && !curAdminData;
+  const isStaff = () => isAdm() || !!curAdminData;
+  const deny = () => { try { acToast('You do not have access to this action.', 'err'); } catch (e) { try { alert('You do not have access to this action.'); } catch (x) {} } };
+  const ADMIN_ONLY = ['createSubAdmin', 'saveAdminEdit', 'deleteSubAdmin', 'removeSubAdmin', 'addEvent', 'deleteEvent', 'sxSave', 'dismissPaymentClaim'];
+  const STAFF = ['saveNotice', 'publishNotice', 'deleteNotice', 'hwDel', 'deleteHomework', 'qbDelete', 'exDelete', 'exTogglePublish', 'exSaveGrades', 'exSave',
+                 'bwsLedgerVoid', 'resBulkSave', 'addResult', 'addStudent', 'attSave', 'ttAdminSave', 'ttAdminRemove'];
+  const wrap = (names, ok) => names.forEach(n => {
+    const f = window[n]; if (typeof f !== 'function' || f.__bwsGuard) return;
+    const g = function () { if (!ok()) { deny(); return; } return f.apply(this, arguments); };
+    g.__bwsGuard = 1; window[n] = g;
+  });
+  wrap(ADMIN_ONLY, isAdm); wrap(STAFF, isStaff);
+})();
+
 }); // end firebaseReady
 </script>
 
@@ -15526,7 +15585,7 @@ const BWSMIG = (function () {
     bar.id = 'updateBar';
     bar.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;background:#17365D;color:#fff;border-radius:14px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:space-between;gap:10px;font-family:'Inter',sans-serif;border:1px solid #1A73E8;";
     bar.innerHTML = '<div style="font-size:13px;">\u2728 A new version of BWS is ready.</div>' +
-      '<div style="display:flex;gap:8px;flex:none;"><button id="updateNowBtn" style="background:#1A73E8;color:#17365D;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:12px;">Update</button>' +
+      '<div style="display:flex;gap:8px;flex:none;"><button id="updateNowBtn" style="background:#1A73E8;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:12px;">Update</button>' +
       '<button id="updateLaterBtn" style="background:transparent;color:rgba(255,255,255,.7);border:none;font-size:18px;line-height:1;">\u2715</button></div>';
     document.body.appendChild(bar);
     document.getElementById('updateNowBtn').onclick = () => location.reload();
@@ -16089,6 +16148,57 @@ body.dark-mode .sc-d.s{color:#0B1B2E;} body.dark-mode .sc-d.s.t .n{box-shadow:in
 .hw-lb{font:700 10.5px 'Inter',sans-serif;padding:2px 8px;border-radius:10px;} .hw-lb.new{background:rgba(36,99,166,.14);color:var(--db-blue);} .hw-lb.soon{background:rgba(230,162,60,.22);color:#9A5B00;} .hw-lb.past{background:var(--db-bg);color:var(--db-muted);border:1px solid var(--db-border);}
 body.dark-mode .hw-lb.soon{color:#F5C97A;}
 .sc-ev.hw-c{display:block;}
+</style>
+<style id="bws-v38-polish">
+/* v38 - one consolidated block (replaces the separate v37 and v37.1 override blocks).
+   ROOT CAUSES it corrects: two public-homepage rules leaked into the staff dashboards -
+   "section{padding:80px 24px}" (padded every dashboard <section>) and ".wide{max-width:720px;margin:0 auto;padding:16px}".
+   Everything is scoped to #adminHomeGrid (Admin + Teacher home) or to a specific component; Student home is untouched. */
+#adminHomeGrid .stu-dash-inner{display:flex;flex-direction:column;gap:14px;}
+#adminHomeGrid .stu-dash-inner > *{margin-top:0;margin-bottom:0;}
+#adminHomeGrid .hm-blk{margin:0;padding:0;min-width:0;}
+#adminHomeGrid .hm-sec{margin:0 2px 8px;}
+#adminHomeGrid .hm-blk > .hm-list[style]{margin-top:0!important;}
+#adminHomeGrid .hm-cls:last-child{margin-bottom:0;}
+#adminHomeGrid .hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch;}
+#adminHomeGrid .hm-grid .stu-quick-card{min-height:104px;padding:12px 14px;box-sizing:border-box;display:flex;flex-direction:column;}
+#adminHomeGrid .hm-grid .stu-quick-card.ring-card{flex-direction:row;align-items:center;gap:10px;}
+#adminHomeGrid .hm-grid .stu-qc-ic{margin-bottom:8px;}
+#adminHomeGrid .hm-qgrid{gap:12px;}
+#adminHomeGrid .hm-qgrid.adm .hm-qa{min-height:60px;}
+#adminHomeGrid #admPulse .hm-row{min-height:52px;padding:10px 12px;}
+/* Teacher home: even 22px rhythm, 2 x 2 identical quick-action tiles, equal overview cards */
+#adminHomeGrid .tch-home{gap:22px;}
+#adminHomeGrid .tch-home .hm-sec{margin:0 2px 10px;}
+#adminHomeGrid .tch-home .hm-cols,#adminHomeGrid .tch-home .hm-main,#adminHomeGrid .tch-home .hm-side{gap:22px;}
+#adminHomeGrid .tch-home .hm-grid .stu-quick-card{min-height:0;height:100%;padding:12px;}
+#adminHomeGrid .tch-home .hm-qgrid.tch{grid-template-columns:repeat(2,minmax(0,1fr));}
+#adminHomeGrid .tch-home .hm-qgrid.tch .hm-qa{min-height:84px;height:100%;flex-direction:column;justify-content:center;text-align:center;gap:8px;padding:12px 8px;font-size:13px;}
+#adminHomeGrid .tch-home .hm-qa .stu-ur-ic{width:34px;height:34px;}
+@media (max-width:899px){
+  #adminHomeGrid .hm-cols{display:flex;flex-direction:column;gap:14px;}
+  #adminHomeGrid .tch-home .hm-cols{gap:22px;}
+  /* the admin page wrapper already supplies 16px side padding; the extra 14px made staff pages narrower than Student/other panels */
+  #adminHomeGrid{padding-left:0;padding-right:0;}
+}
+@media (min-width:900px){
+  #adminHomeGrid .stu-dash-inner > .hm-grid{grid-template-columns:repeat(3,minmax(0,1fr));}   /* Admin has 6 summary cards: 3 x 2, no orphan row */
+  #adminHomeGrid .hm-side .hm-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  #adminHomeGrid .hm-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px 24px;align-items:start;}
+  #adminHomeGrid .hm-main,#adminHomeGrid .hm-side{display:flex;flex-direction:column;gap:14px;min-width:0;}
+  #adminHomeGrid .tch-home .hm-cols{gap:22px 24px;}
+}
+/* Shared polish found by the v38 audit */
+.pn-btn{background:var(--db-card,#fff);}                                   /* was hard-coded #fff: light text on white in dark mode */
+body:not(.dark-mode) .pn-big[style*="db-orange"]{color:#B45309!important;} /* amber % on white was ~1.9:1 */
+body.dark-mode .role-badge.role-primary{color:#0B1B2E;}   /* light text on the blue badge was 2.7:1 */
+.ac-link{min-height:40px;display:inline-flex;align-items:center;}
+#admin-portal .stu-bell-btn{width:40px;height:40px;}
+@media (max-width:420px){.rb-row3{grid-template-columns:repeat(2,minmax(0,1fr));} .rb-row3 .rb-f:last-child{grid-column:1/-1;}}
+/* fee forms: usable inputs on every width */
+#at-dashfee input,#at-dashfee select{width:100%;box-sizing:border-box;min-height:44px;font-size:16px;}
+#at-dashfee input[type=checkbox]{width:auto;min-height:0;}
+@media (max-width:359px){#at-dashfee .fee-months-grid{grid-template-columns:1fr;}}
 </style>
 <script src="./school-photos.js"></script>
 <script>
