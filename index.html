@@ -19,7 +19,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
-<script>window.bwsDebounce=function(k,f,ms){var t=bwsDebounce._t||(bwsDebounce._t={});clearTimeout(t[k]);t[k]=setTimeout(f,ms||150);};</script>
+<script>/* v46: today's date on the phone's own clock (toISOString() is UTC, so in India it showed yesterday between 12:00 am and 5:30 am) */
+window.bwsLocalDay=function(plusDays){var d=new Date(Date.now()+(plusDays||0)*86400000);var m=d.getMonth()+1,x=d.getDate();return d.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(x<10?'0':'')+x;};
+window.bwsDebounce=function(k,f,ms){var t=bwsDebounce._t||(bwsDebounce._t={});clearTimeout(t[k]);t[k]=setTimeout(f,ms||150);};</script>
 
   <link rel="apple-touch-icon" href="./icon-apple-touch.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -3843,11 +3845,11 @@ body.dark-mode.fx-scrolled > nav{background:rgba(10,20,36,.93)!important;}
       <div class="cm-divider"></div>
       <div style="font-weight:700;font-size:14px;color:var(--navy);margin-bottom:12px;">Send a Quick Message</div>
       <label class="p-lbl">Your Name</label>
-      <input type="text" id="cm-name" placeholder="Full name">
+      <input type="text" id="cm-name" maxlength="100" placeholder="Full name">
       <label class="p-lbl">Phone / Email</label>
-      <input type="text" id="cm-contact" placeholder="Contact number or email">
+      <input type="text" id="cm-contact" maxlength="120" placeholder="Contact number or email">
       <label class="p-lbl">Message</label>
-      <textarea id="cm-message" rows="3" placeholder="Your enquiry or admission question…" style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--r);font-family:inherit;font-size:13px;resize:vertical;"></textarea>
+      <textarea id="cm-message" maxlength="1500" rows="3" placeholder="Your enquiry or admission question…" style="width:100%;padding:10px 12px;border:1.5px solid var(--border);border-radius:var(--r);font-family:inherit;font-size:13px;resize:vertical;"></textarea>
       <button class="btn btn-dbprimary" style="margin-top:10px;" onclick="submitContactModal()">Send Message →</button>
       <div id="cmMsg" style="font-size:12px;font-weight:600;padding:8px 12px;border-radius:8px;margin-top:8px;display:none;"></div>
     </div>
@@ -3886,11 +3888,11 @@ body.dark-mode.fx-scrolled > nav{background:rgba(10,20,36,.93)!important;}
       <div class="p-title" style="font-size:16px;">Quick Enquiry</div>
       <p style="font-size:12px;color:var(--muted);margin-bottom:14px;">New admission or any question? Send us a message — we'll get back to you soon.</p>
       <label class="p-lbl">Your Name</label>
-      <input type="text" id="cName" placeholder="Full name">
+      <input type="text" id="cName" maxlength="100" placeholder="Full name">
       <label class="p-lbl">Phone / Email</label>
-      <input type="text" id="cContact" placeholder="Contact number or email">
+      <input type="text" id="cContact" maxlength="120" placeholder="Contact number or email">
       <label class="p-lbl">Message</label>
-      <textarea id="cMessage" rows="3" placeholder="Your enquiry or admission question…"></textarea>
+      <textarea id="cMessage" maxlength="1500" rows="3" placeholder="Your enquiry or admission question…"></textarea>
       <button class="btn btn-dbprimary" onclick="submitEnquiry()">Send Enquiry →</button>
       <div id="contactMsg"></div>
     </div>
@@ -5529,7 +5531,7 @@ const CLASSES = [
    these are just local mirrors)
 ═══════════════════════════════════════════ */
 let allStudents  = {};   // key = username
-let adminPass    = 'admin123';
+let adminPass    = null;   // v42: no built-in default password; it is only ever the value stored in config/adminPass
 let siteNotice   = 'Admissions open for the new academic session.';
 let curUser      = null; // null | 'admin' | username string | sub-admin username
 let editUsername = null;
@@ -5700,7 +5702,7 @@ function startDbListeners() {
 
   // 2. Admin password
   bwsAdminPassRef().on('value', snap => {
-    adminPass = snap.val() || 'admin123';
+    adminPass = snap.val() || null;
     onReady();
   }, err => { console.error('config/adminPass read denied:', err.message); onReady(); });
 
@@ -5884,7 +5886,8 @@ async function handleLogin() {
   const user = document.getElementById('loginUser').value.trim();
   const pass = document.getElementById('loginPass').value;
   const err = document.getElementById('loginErr');
-  if (!user || !pass) { if (err) err.style.display = 'block'; return; }
+  if (!user || !pass) { if (err) { err.textContent = 'Please enter your username and password.'; err.style.display = 'block'; } return; }
+  if (err) err.textContent = 'Invalid username or password.';   /* v46: put the normal wrong-password text back */
   if (!(window.crypto && crypto.subtle)) { alert('Sign in needs a secure (https) connection.'); return; }
   const lk = bwsLockLeft(); if (lk) { alert('Too many wrong attempts. Please try again in ' + lk + ' minute' + (lk > 1 ? 's' : '') + '.'); return; }
   bwsLoginBusy = true;
@@ -5905,7 +5908,7 @@ async function handleLogin() {
     else {
       bwsLockFail();
       // Wrong username/password for the school record: do not keep the account/session.
-      try { if (created) await auth.currentUser.delete(); } catch (e) {}
+      await bwsDropStrayAuth(created);
       try { await auth.signOut(); } catch (e) {}
     }
   } catch (e) {
@@ -5925,7 +5928,7 @@ function attemptLogin(user, pass, silent) {
   if (err) err.style.display = 'none';
 
   // Primary admin check
-  if (user.toLowerCase() === 'admin' && pass === adminPass) {
+  if (user.toLowerCase() === 'admin' && adminPass != null && pass === adminPass) {
     curUser = 'admin';
     curAdminData = null;
     saveSession(user, pass);
@@ -5977,7 +5980,7 @@ function openAdminPanel() {
   document.getElementById('admin-portal').style.display  = 'block';
   const header = document.getElementById('portalHeader');
   if (header) header.style.display = 'none';
-  document.getElementById('resDate').value = new Date().toISOString().split('T')[0];
+  document.getElementById('resDate').value = bwsLocalDay();
 
   const isPrimary = !curAdminData;
 
@@ -6047,7 +6050,7 @@ function openAdminPanel() {
     }, err => { console.warn('enquiries badge:', err.message); acLoaded.enquiries = 'error'; acRefreshActive(); });
   }
   const evtDateEl = document.getElementById('evtDate');
-  if (evtDateEl) evtDateEl.value = new Date().toISOString().split('T')[0];
+  if (evtDateEl) evtDateEl.value = bwsLocalDay();
 
   // Restrict newClass dropdown to allowed classes for sub-admins
   const allowed = getAllowedClasses();
@@ -7656,7 +7659,7 @@ function resInit() {
   const allowed = getAllowedClasses(), box = document.getElementById('resBulkHead'); if (!box) return;
   if (!allowed.length) { document.getElementById('resBulkBody').innerHTML = acNoClass(); box.innerHTML = ''; return; }
   if (!resBulk.cls || !allowed.includes(resBulk.cls)) resBulk.cls = allowed[0];
-  if (!resBulk.date) resBulk.date = new Date().toISOString().split('T')[0];
+  if (!resBulk.date) resBulk.date = bwsLocalDay();
   const subs = resSubjectsFor(resBulk.cls), tests = resBulk.subject ? resTestsFor(resBulk.cls, resBulk.subject) : [];
   box.innerHTML = `
     <div class="rb-form">
@@ -7872,7 +7875,9 @@ students.forEach(s => { try { dueTotal += stuFeeTotalsBase(s).totalDue; } catch 
   const classes = [...new Set(students.map(s => s.class))], isSun = new Date().getDay() === 0;
   let att = { st: stSt === 'ok' ? 'loading' : stSt };   // attendance fills in after students have loaded
   const plural = (n, a, b) => n + (n === 1 ? a : b);
+  const cmBadAll = curAdminData ? [] : bwsClassMapAudit();
   const pendHtml = () => hmPending([
+    { label: 'Teacher class access', st: 'ok', row: cmBadAll.length ? { cls: 'c-orange', ic: 'help-circle', title: 'Teacher class access out of sync', desc: plural(cmBadAll.length, ' teacher', ' teachers') + ': saved class access differs from assigned classes', btn: 'Review Teachers', act: hmGo('at-admins', 'Teachers') } : null },
     { label: 'Attendance', st: att.st, row: (att.st === 'ok' && !isSun && att.unmarked.length) ? { cls: 'c-green', ic: 'calendar-check', title: 'Attendance not marked', desc: att.unmarked.length + ' of ' + classes.length + ' classes have no attendance today', btn: 'View Attendance', act: hmGo('at-attendance', 'Attendance') } : null },
     { label: 'Leave requests', st: lSt, row: leaves ? { cls: 'c-green', ic: 'calendar-x', title: 'Leave requests', desc: leaves + ' waiting for review', btn: 'Review Requests', act: hmGo('at-leave', 'Leave Requests') } : null },
     { label: 'Fee payments', st: cSt, row: claims ? { cls: 'c-orange', ic: 'credit-card', title: 'Fee payments to verify', desc: plural(claims, ' payment', ' payments') + ' reported by parents', btn: 'Review Payments', act: hmGo('at-dashfee', 'Fees') } : null },
@@ -8472,7 +8477,7 @@ function clearHwImage() {
 
 let hwEditKey = null, hwSubjFilter = 'All', hwStatus = 'all';
 function hwState(h) {
-  const today = new Date().toISOString().split('T')[0], soon = new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
+  const today = bwsLocalDay(), soon = bwsLocalDay(3);
   if (h.due && h.due < today) return ['over', 'Overdue'];
   if (h.due && h.due <= soon) return ['soon', 'Due soon'];
   return ['active', 'Active'];
@@ -8929,7 +8934,7 @@ function openQuizLeaderboard(key) {
   const ranked = rankQuizResults(key);
   const body = document.getElementById('qzLeaderBody');
   if (!ranked.length) {
-    body.innerHTML = '<p class="empty-msg">No submissions yet.</p>';
+    body.innerHTML = (window.bwsBoardMode && window.bwsBoardMode()) ? window.bwsEmptyBoardHtml() : '<p class="empty-msg">No submissions yet.</p>';
   } else {
     const meName = (typeof curUser !== 'undefined' && allStudents[curUser]) ? curUser : null;
     body.innerHTML = `<div style="max-height:50vh;overflow-y:auto;">` + ranked.map(r => {
@@ -8984,7 +8989,7 @@ function openClassLeaderboard() {
   const ranked = computeClassLeaderboard(stu.class);
   const body = document.getElementById('classLeaderBody');
   if (!ranked.length) {
-    body.innerHTML = '<p class="empty-msg">No one has attempted a quiz yet — be the first!</p>';
+    body.innerHTML = (window.bwsBoardMode && window.bwsBoardMode()) ? window.bwsEmptyBoardHtml() : '<p class="empty-msg">No one has attempted a quiz yet — be the first!</p>';
   } else {
     body.innerHTML = `<div style="max-height:55vh;overflow-y:auto;">` + ranked.map(r => {
       const medal = stuMedal(r.rank);
@@ -9017,7 +9022,7 @@ function openAdminClassLeaderboard() {
   const ranked = computeClassLeaderboard(cls);
   const body = document.getElementById('classLeaderBody');
   if (!ranked.length) {
-    body.innerHTML = '<p class="empty-msg">No submissions yet for this class.</p>';
+    body.innerHTML = (window.bwsBoardMode && window.bwsBoardMode()) ? window.bwsEmptyBoardHtml() : '<p class="empty-msg">No submissions yet for this class.</p>';
   } else {
     body.innerHTML = `<div style="max-height:55vh;overflow-y:auto;">` + ranked.map(r => {
       const medal = stuMedal(r.rank);
@@ -9041,7 +9046,7 @@ function renderStudentQuizzes(stu) {
   if (_ld) { el.innerHTML = _ld; return; }
   const entries = Object.entries(allQuizzes).filter(([k, q]) => q.class === stu.class)
     .sort((a, b) => (b[1].postedAt || 0) - (a[1].postedAt || 0));
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = bwsLocalDay();
   const upcoming = qz => !!qz.examDate && qz.examDate > todayStr;
   const card = ([key, qz]) => {
     const my = (allQuizResults[key] || {})[stu.username];
@@ -9345,7 +9350,7 @@ function renderStudentDoubts(stu) {
 
 let dbStatus = 'pending';
 function renderDbPills() {
-  const allowed = CLASSES.slice();             // all teachers see all classes' doubts
+  const allowed = getAllowedClasses();         // v46: chips match the classes this person can actually read
   document.getElementById('dbPills').innerHTML = ['All', ...allowed].map(c => `<button class="ac-chip ${dbFilter===c?'active':''}" onclick="setDbFilter('${c}')">${axEsc(c)}</button>`).join('');
 }
 function setDbFilter(c) { dbFilter = c; renderDbPills(); renderAdminDoubts(); }
@@ -9356,7 +9361,7 @@ function dbToggleReply(key) { const f = document.getElementById('dbf_' + key); i
 
 /** Teacher/admin view: doubts inbox — pending first, big reply box, quick replies. */
 function renderAdminDoubts() {
-  const allowed = CLASSES.slice(), div = document.getElementById('dbList');   // all teachers answer all doubts
+  const allowed = getAllowedClasses(), div = document.getElementById('dbList');   // v46: only the classes this person can read
   if (acState('doubts', div, 'doubts')) return;
   const _keep = {}; document.querySelectorAll('#dbList textarea[id^="reply_"]').forEach(t => { _keep[t.id] = t.value; });
   if (!allowed.length) { div.innerHTML = acNoClass(); return; }
@@ -9525,13 +9530,16 @@ function addStudent() {
 
   const phone = axPhoneNorm(document.getElementById('newParentPhone').value);
   if (phone === null) { alert('Please enter a valid 10-digit parent WhatsApp number (or leave it empty).'); return; }
-  const payload = { name, class:cls, username:user, password:pass, results:{} };
+  const protectedLogin = bwsProtectedLogin();
+  const payload = { name, class:cls, username:user, results:{} };
+  if (!protectedLogin) payload.password = pass;          // v44: no plaintext password in the student record when the protected area is in use
   if (familyId) payload.familyId = familyId;
   if (phone) payload.parentPhone = phone;
 
-  db.ref('students/' + user).set(payload)
+  (protectedLogin ? bwsCredStrict(user, pass) : Promise.resolve())
+    .then(() => db.ref('students/' + user).set(payload))
     .then(() => {
-      bwsCredPut('students', user, pass); bwsContactPut(user, phone, cls);   // Phase 2B: protected copies (best effort)
+      if (!protectedLogin) bwsCredPut('students', user, pass); bwsContactPut(user, phone, cls);   // protected copies
       document.getElementById('newName').value = '';
       document.getElementById('newUser').value = '';
       document.getElementById('newPass').value = '';
@@ -9546,6 +9554,20 @@ function addStudent() {
 /* ═══════════════════════════════════════════
    ADMIN — POPULATE STUDENT DROPDOWN
 ═══════════════════════════════════════════ */
+/* v44: a signed-in admin or teacher (role-based sign-in) keeps the student's password ONLY in the protected area
+   (credentials/…, or credentialRequests/… for a teacher). It is saved first and any failure stops the save, so a student is never created
+   without a way to sign in. The legacy bootstrap admin session keeps the old behaviour because role-based sign-in is not active there yet. */
+function bwsProtectedLogin() { const r = window.bwsRole && window.bwsRole(); return r === 'admin' || r === 'teacher'; }
+function bwsCredStrict(id, pw) {
+  if (pw == null || String(pw) === '') return Promise.resolve();
+  const r = window.bwsRole && window.bwsRole();
+  if (r === 'admin') return db.ref('credentials/students/' + id + '/p').set(String(pw)).then(() => db.ref('credentialRequests/' + id).remove().catch(() => {}));
+  if (r === 'teacher') return db.ref('credentialRequests/' + id).set({ p: String(pw), by: curUser || '', at: Date.now() });
+  return Promise.resolve();
+}
+/* v45: fee settings are always written to studentFinance/<id>/feeData as one complete object built from what the screen shows, never as a partial update,
+   so a partial record can never hide the legacy fee settings that are still waiting to be migrated. */
+function finFeeDataNext(sid, mutate) { const cur = (allStudents[sid] && allStudents[sid].feeData) || {}, next = JSON.parse(JSON.stringify(cur)); mutate(next); return next; }
 function populateResStudents() {
   const cls     = document.getElementById('resClass').value;
   const allowed = getAllowedClasses();
@@ -9601,7 +9623,7 @@ function addResult() {
         document.getElementById('resTest').value  = '';
         document.getElementById('resMarks').value = '';
         document.getElementById('resTotal').value = '';
-        document.getElementById('resDate').value  = new Date().toISOString().split('T')[0];
+        document.getElementById('resDate').value  = bwsLocalDay();
         const n = allStudents[stuKey]?.name || stuKey;
         logActivity('result', `Added result for ${n}: ${sub} ${marks}/${total}`);
         acToast('Result saved for ' + n); resBulkRender();
@@ -9697,8 +9719,9 @@ function saveEditInfo() {
     if (isTeacher) { alert('Only the admin can change a username, because fees, contacts and sign-in details move with it.'); return; }
     if (allStudents[user]) { alert('Username already taken.'); return; }
     const updated = { ...allStudents[editUsername], name, class:cls, username:user };
-    delete updated.finArchive;
-    if (pass) updated.password = pass;
+    delete updated.finArchive; delete updated.feeData; delete updated.feeLedger;   // v45: fee data moves with bwsRenameExtras, never inside the student record
+    if (updated.archive && typeof updated.archive === 'object') Object.keys(updated.archive).forEach(l => { if (updated.archive[l]) { updated.archive[l] = Object.assign({}, updated.archive[l]); delete updated.archive[l].feeData; } });
+    if (pass && !bwsProtectedLogin()) updated.password = pass;
     if (familyId) updated.familyId = familyId; else delete updated.familyId;
     if (phone) updated.parentPhone = phone; else delete updated.parentPhone;
     db.ref('students/' + user).set(updated)
@@ -9707,9 +9730,11 @@ function saveEditInfo() {
       .catch(e => alert('Error: ' + e.message));
   } else {
     const updates = { name, class:cls, familyId: familyId || null, parentPhone: phone || null };
-    if (pass && !isTeacher) updates.password = pass;
-    db.ref('students/' + sid).update(updates)
-      .then(() => { if (pass && !isTeacher) bwsCredPut('students', sid, pass); bwsContactPut(sid, phone, cls); document.getElementById('editTitle').innerText = 'Editing: ' + name; logActivity('edit', `Updated info for ${name}`); alert('Info updated!'); })
+    const protectedLogin = bwsProtectedLogin();
+    if (pass && !isTeacher && !protectedLogin) updates.password = pass;
+    (pass && !isTeacher && protectedLogin ? bwsCredStrict(sid, pass) : Promise.resolve())
+      .then(() => db.ref('students/' + sid).update(updates))
+      .then(() => { if (pass && !isTeacher && !protectedLogin) bwsCredPut('students', sid, pass); bwsContactPut(sid, phone, cls); document.getElementById('editTitle').innerText = 'Editing: ' + name; logActivity('edit', `Updated info for ${name}`); alert('Info updated!'); })
       .catch(e => alert('Error: ' + e.message));
   }
 }
@@ -9766,8 +9791,9 @@ function changeAdminPass() {
   if (!isPrimaryAdmin()) { alert('Only the primary admin can change the admin password.'); return; }
   const cur = document.getElementById('curPass').value;
   const nw  = document.getElementById('newPwd').value.trim();
-  if (cur !== adminPass) { alert('Current password is incorrect.'); return; }
+  if (adminPass != null && cur !== adminPass) { alert('Current password is incorrect.'); return; }
   if (!nw) { alert('New password cannot be empty.'); return; }
+  if (nw.toLowerCase() === 'admin123') { alert('Please choose a password other than the old default.'); return; }
   db.ref('config/adminPass').set(nw)
     .then(() => {
       bwsAdminCredPut(nw);
@@ -9795,7 +9821,7 @@ function switchAdminTab(id, btn) {
   panel.scrollTop = 0;
   if (id === 'at-students') { renderStuPills(); renderStuList(); }
   if (id === 'at-dashfee')  { dfFilterStudents(); try { bwsTxInit(); } catch (e) { console.warn('tx init:', e); } }
-  if (id === 'at-results')  { document.getElementById('resDate').value = new Date().toISOString().split('T')[0]; document.getElementById('resClass').dataset.scoped = ''; populateResStudents(); document.getElementById('resFlow').innerHTML = ''; resInit(); }
+  if (id === 'at-results')  { document.getElementById('resDate').value = bwsLocalDay(); document.getElementById('resClass').dataset.scoped = ''; populateResStudents(); document.getElementById('resFlow').innerHTML = ''; resInit(); }
   if (id === 'at-notice')   document.getElementById('noticeText').value = siteNotice;
   if (id === 'at-admins')   { renderAdminList(); buildAdminClassPicker('adminClassPicker', []); }
   if (id === 'at-settings') {
@@ -9989,12 +10015,32 @@ function createSubAdmin() {
 /* ═══════════════════════════════════════════
    RENDER ADMIN LIST
 ═══════════════════════════════════════════ */
+/* v43: a sign-in attempt for an unknown name/password creates a temporary Firebase Auth user (needed so the app can read its own roles entry);
+   it is removed again when the attempt is refused. Retry the removal; if it still fails the leftover account has no role and therefore no access. */
+async function bwsDropStrayAuth(created) {
+  if (!created) return;
+  for (let i = 0; i < 3; i++) { try { if (auth.currentUser) await auth.currentUser.delete(); return; } catch (e) { await new Promise(r => setTimeout(r, 400 * (i + 1))); } }
+  try { console.warn('A temporary sign-in account could not be removed (no role, so no access). Remove it under Firebase Console > Authentication if it persists.'); } catch (e) {}
+}
+/* v43: compares each teacher's assigned classes with the classMap the database rules actually use */
+function bwsClassMapAudit() {
+  const bad = [];
+  Object.keys(allSubAdmins || {}).forEach(k => {
+    const a = allSubAdmins[k] || {}, want = Object.keys(BWSMIG.classMapOf(a.classes)), cm = a.classMap || {}, have = Object.keys(cm).filter(c => cm[c] === true);
+    const missing = want.filter(c => have.indexOf(c) < 0), extra = have.filter(c => want.indexOf(c) < 0);
+    if (missing.length || extra.length) bad.push({ key: k, name: a.name || k, missing, extra });
+  });
+  return bad;
+}
+window.bwsClassMapAudit = bwsClassMapAudit;
 function renderAdminList() {
   const list = Object.values(allSubAdmins);
+  const cmBad = {}; bwsClassMapAudit().forEach(b => { cmBad[b.key] = b; });
   const div  = document.getElementById('adminList');
   if (!div) return;
   if (!list.length) { div.innerHTML = '<p class="empty-msg">No sub-admins yet.</p>'; return; }
-  div.innerHTML = list.map(a => `
+  const cmWarn = Object.keys(cmBad).length ? '<div class="ac-note err" role="alert" style="margin-bottom:10px;font-size:12px;"><b>Class access is out of sync for ' + Object.keys(cmBad).length + ' teacher(s).</b> The database uses the saved class access list, not the chips below. Open Edit and press Save for each teacher marked below (or run the "Teacher class maps" check in Settings). Until then a teacher may see an incomplete class list, or keep access to a class that was removed.</div>' : '';
+  div.innerHTML = cmWarn + list.map(a => `
     <div class="adm-row">
       <div>
         <div class="adm-rn">${a.name}
@@ -10006,6 +10052,7 @@ function renderAdminList() {
         <div class="cls-chips">
           ${(a.classes||[]).map(c=>`<span class="cls-chip">${c}</span>`).join('')}
         </div>
+        ${cmBad[a.username] ? `<div style="font-size:11px;color:#B3261E;margin-top:4px;">Out of sync: ${cmBad[a.username].missing.length ? 'missing access to ' + cmBad[a.username].missing.join(', ') : ''}${cmBad[a.username].missing.length && cmBad[a.username].extra.length ? '; ' : ''}${cmBad[a.username].extra.length ? 'still has access to ' + cmBad[a.username].extra.join(', ') : ''}</div>` : ''}
       </div>
       <div class="adm-actions">
         <button class="btn btn-dbprimary btn-sm" onclick="openAdminEditModal('${a.username}')">Edit</button>
@@ -10074,8 +10121,10 @@ function logActivity(type, msg) {
   const entry = {
     type, msg,
     actor,
-    time: new Date().toISOString()
+    time: new Date().toISOString(),
+    ts: firebase.database.ServerValue.TIMESTAMP        // v43: the server clock; Firebase Rules require it for teacher entries
   };
+  if (curAdminData) entry.by = (window.bwsMe && window.bwsMe()) || curAdminData.username;   // v43: bound to the signed-in account by the rules (by + actor must match the admins record)
   // Keep last 30 entries using a push + trim approach
   db.ref('activityLog').push(entry).then(() => {
     if (curAdminData) return;   // Phase 2B: teachers can add entries but cannot read or trim the log
@@ -10129,7 +10178,7 @@ function renderStudentDashboard(stu) {
 
   // Digital ID Card
   set('idCardName',  stu.name);
-  set('idCardClass', 'Class ' + stu.class + (d.section ? ' - ' + d.section : ''));
+  set('idCardClass', (/^\d+$/.test(String(stu.class)) ? 'Class ' : '') + stu.class + (d.section ? ' - ' + d.section : ''));
   set('idCardAdm',   d.admno);
   set('idCardBlood', d.blood);
   const avatarEl = document.getElementById('idCardAvatar');
@@ -10383,7 +10432,7 @@ function saveFeesInfo() {
     const val = document.getElementById('ef-month-' + m)?.value;
     if (val) months[m] = val;
   });
-  db.ref('students/' + editUsername + '/feeData').set({ monthlyFee, annualFee, note, months })
+  db.ref('studentFinance/' + editUsername + '/feeData').set({ monthlyFee, annualFee, note, months })
     .then(() => { bwsFinMirror([editUsername]); logActivity('edit', `Updated fee records for ${allStudents[editUsername]?.name}`); alert('Fee records saved!'); })
     .catch(e => alert('Error: ' + e.message));
 }
@@ -10522,7 +10571,7 @@ function loadHomeEvents() {
       return;
     }
     const events = Object.entries(data).map(([k,v]) => ({...v, key:k}))
-      .filter(e => e.date >= new Date().toISOString().slice(0,10) && !e.class)
+      .filter(e => e.date >= bwsLocalDay() && !e.class)
       .sort((a,b) => a.date.localeCompare(b.date))
       .slice(0,6);
     if (!events.length) {
@@ -10737,7 +10786,7 @@ function dfSaveFees() {
     if (val) months[m] = val;
   });
   dfSaveBusy = true; if (btn) btn.disabled = true; say(true, 'Saving fee records for ' + who + '…');
-  db.ref('students/' + dfCurrentKey + '/feeData').set({ monthlyFee, annualFee, note, months })
+  db.ref('studentFinance/' + dfCurrentKey + '/feeData').set({ monthlyFee, annualFee, note, months })
     .then(() => {
       bwsFinMirror([dfCurrentKey]);
       logActivity('edit', `Updated fee records for ${stuNow.name}`);
@@ -10787,16 +10836,17 @@ async function approvePaymentClaim(key) {
   const amt = Math.round(Number(raw) * 100) / 100;
   if (!isFinite(amt) || amt <= 0 || amt > 10000000) { alert('Enter the amount received as a number greater than 0.'); return; }
   const stu = allStudents[c.username];
-  const updates = {};
+  const updates = {}, paidMonths = [];
   if (c.month !== 'Full Due') {
-    updates[`students/${c.username}/feeData/months/${c.month}`] = 'paid';
+    paidMonths.push(c.month);
   } else {
     // "Full Due" claim: mark every month currently due/partial as paid
     const months = (stu && stu.feeData && stu.feeData.months) || {};
     Object.entries(months).forEach(([m, st]) => {
-      if (st === 'due' || st === 'partial') updates[`students/${c.username}/feeData/months/${m}`] = 'paid';
+      if (st === 'due' || st === 'partial') paidMonths.push(m);
     });
   }
+  if (paidMonths.length) updates[`studentFinance/${c.username}/feeData`] = finFeeDataNext(c.username, fd => { fd.months = fd.months || {}; paidMonths.forEach(m => { fd.months[m] = 'paid'; }); });
   updates[`paymentClaims/${key}`] = null;
   bwsClaimBusy[key] = true;
   const finish = () => { delete bwsClaimBusy[key]; };
@@ -10804,7 +10854,7 @@ async function approvePaymentClaim(key) {
   const prep = (!stu || alreadyLogged) ? Promise.resolve(null) : bwsNextReceipt();
   prep.then(receipt => {
     if (receipt) {
-      const base = `students/${c.username}/feeLedger/`;
+      const base = `studentFinance/${c.username}/feeLedger/`;
       const legacy = stuFeeTotalsBase(stu).totalPaid;   // measured before the month statuses above change
       if (!bwsLedgerActive(stu) && legacy > 0) updates[base + 'opening'] = { type: 'opening', date: axToday(), amount: legacy, note: 'Paid before the ledger was started (from earlier month records)', by: axActor(), at: Date.now() };
       updates[base + 'claim_' + key] = { type: 'payment', date: axToday(), amount: amt, receipt, mode: 'upi', note: 'Parent-reported payment confirmed' + (c.note ? ' · ' + String(c.note).slice(0, 80) : ''), months: c.month === 'Full Due' ? null : [c.month], claimKey: key, by: axActor(), at: Date.now() };
@@ -11961,7 +12011,7 @@ function qbFilter(list, f) {
 }
 function qbStart() {
   if (qbRef) return;
-  qbRef = db.ref('questionBank');
+  qbRef = bwsScoped('questionBank', 'class');   /* v42: a teacher reads only the classes assigned to them */
   qbRef.on('value', s => { qbData = s.val() || {}; qbLoaded = true; qbErr = null; qbDraw(); exPickerRender(); if (typeof tpRefresh === 'function') tpRefresh(); },
            e => { qbErr = e; qbLoaded = true; qbDraw(); exPickerRender(); });
 }
@@ -12979,10 +13029,10 @@ async function bwsLedgerSave() {
   const mode = document.getElementById('bwsLgMode').value, note = document.getElementById('bwsLgNote').value.trim().slice(0, 120);
   const btn = document.getElementById('bwsLgBtn'); bwsLgBusy = true; btn.disabled = true; bwsLgSay(true, 'Saving…');
   bwsNextReceipt().then(receipt => {
-    const base = 'students/' + sid + '/feeLedger/', key = db.ref(base).push().key, up = {};
+    const base = 'studentFinance/' + sid + '/feeLedger/', key = db.ref(base).push().key, up = {};
     if (opening > 0) up[base + 'opening'] = { type: 'opening', date: axToday(), amount: opening, note: 'Paid before the ledger was started (from earlier month records)', by: axActor(), at: Date.now() };
     up[base + key] = { type: 'payment', date, amount: amt, receipt, mode, note, months: marked.length ? marked : null, by: axActor(), at: Date.now() };
-    marked.forEach(m => { up['students/' + sid + '/feeData/months/' + m] = 'paid'; });
+    if (marked.length) up['studentFinance/' + sid + '/feeData'] = finFeeDataNext(sid, fd => { fd.months = fd.months || {}; marked.forEach(m => { fd.months[m] = 'paid'; }); });
     return db.ref().update(up).then(() => { bwsFinMirror([sid]); return receipt; });
   }).then(receipt => {
     logActivity('add', 'Recorded fee payment ' + bwsMoney(amt) + ' (' + receipt + ') for ' + (stu.name || sid));
@@ -12996,7 +13046,7 @@ async function bwsLedgerVoid(id) {
   const e = (stu.feeLedger || {})[id]; if (!e || e.voided) return;
   if (!(await bwsConfirm('Cancel this ' + bwsMoney(e.amount) + ' entry' + (e.receipt ? ' (' + e.receipt + ')' : '') + '? The balance will go back up. Month statuses are not changed.', { title: 'Cancel fee entry', ok: 'Cancel entry', cancel: 'Keep entry', danger: true }))) return;
   const reason = await bwsPrompt('Why is this entry being cancelled?', '', { title: 'Reason for cancelling', label: 'Reason (required)', required: true, maxlength: 200, multiline: true, ok: 'Cancel entry', danger: true }); if (!reason || !reason.trim()) return;
-  db.ref('students/' + sid + '/feeLedger/' + id).update({ voided: true, voidedAt: Date.now(), voidedBy: axActor(), voidReason: reason.trim().slice(0, 200) })
+  db.ref('studentFinance/' + sid + '/feeLedger/' + id).set(Object.assign({}, e, { voided: true, voidedAt: Date.now(), voidedBy: axActor(), voidReason: reason.trim().slice(0, 200) }))
     .then(() => { bwsFinMirror([sid]); logActivity('del', 'Cancelled fee entry ' + (e.receipt || '') + ' for ' + (stu.name || sid)); bwsLedgerRender(); bwsLgSay(true, 'Entry cancelled.'); })
     .catch(err => bwsLgSay(false, 'Not cancelled: ' + err.message));
 }
@@ -13114,7 +13164,7 @@ function bwsBackupP(includeSecrets) {
   if (includeSecrets === true) nodes.push('credentials', 'credentialRequests');   // sensitive: only from the separate admin-only button
   return Promise.all(nodes.map(n => db.ref(n).once('value').then(x => [n, x.val()]).catch(() => [n, null]))).then(arr => {
     const o = { exportedAt: new Date().toISOString(), appVersion: window.BWS_APP_VERSION || null, includesSecrets: includeSecrets === true }; arr.forEach(([n, v]) => { o[n] = v; });
-    bwsDownload((includeSecrets === true ? 'bws-backup-WITH-CREDENTIALS-' : 'bws-backup-') + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(o));
+    bwsDownload((includeSecrets === true ? 'bws-backup-WITH-CREDENTIALS-' : 'bws-backup-') + bwsLocalDay() + '.json', JSON.stringify(o));
   });
 }
 window.bwsBackup = function () { if (!isPrimaryAdmin()) return; bwsBackupP().then(() => acToast('Backup downloaded.')).catch(e => alert('Backup failed: ' + e.message)); };
@@ -13138,22 +13188,26 @@ window.bwsCsvFile = function (inp) { const f = inp.files && inp.files[0]; if (!f
 window.bwsCsvImport = async function () {
   const msg = document.getElementById('bwsCsvMsg');
   const lines = document.getElementById('bwsCsvText').value.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const allowed = getAllowedClasses(), ups = {}, bad = []; let ok = 0, dup = 0;
+  const allowed = getAllowedClasses(), ups = {}, impPw = {}, bad = []; let ok = 0, dup = 0;
   lines.forEach((l, i) => {
     const c = l.split(',').map(x => x.trim()); if (i === 0 && /^name$/i.test(c[0])) return;
     const name = c[0], user = (c[1] || '').toLowerCase().replace(/\s+/g, ''), pass = c[2], cls = c[3], phone = axPhoneNorm(c[4] || ''), fam = c[5];
     if (!name || !user || !pass || !allowed.includes(cls) || phone === null) { bad.push(i + 1); return; }
     if (allStudents[user] || ups[user]) { dup++; return; }
-    const p = { name, class: cls, username: user, password: pass, results: {} };
+    const p = { name, class: cls, username: user, results: {} };
+    if (!bwsProtectedLogin()) p.password = pass; else impPw[user] = pass;     // v44: protected area only
     if (phone) p.parentPhone = phone; if (fam) p.familyId = fam.toLowerCase().replace(/\s+/g, '_');
     ups[user] = p; ok++;
   });
   if (!ok) { msg.textContent = 'Nothing to import.' + (bad.length ? ' Check line(s): ' + bad.join(', ') + '.' : '') + (dup ? ' ' + dup + ' already exist.' : ''); return; }
   if (!(await bwsConfirm('Add ' + ok + ' students?' + (bad.length ? ' Lines with errors are skipped: ' + bad.join(', ') + '.' : '') + (dup ? ' ' + dup + ' existing usernames skipped.' : ''), { title: 'Import students', ok: 'Add students' }))) return;
-  db.ref('students').update(ups).then(() => { Object.keys(ups).forEach(u => { bwsCredPut('students', u, ups[u].password); if (ups[u].parentPhone) bwsContactPut(u, ups[u].parentPhone, ups[u].class); }); logActivity('add', 'Imported ' + ok + ' students from CSV'); msg.textContent = ok + ' students added.'; document.getElementById('bwsCsvText').value = ''; })
+  Promise.all(Object.keys(impPw).map(u => bwsCredStrict(u, impPw[u]))).then(() => db.ref('students').update(ups)).then(() => { Object.keys(ups).forEach(u => { if (ups[u].password != null) bwsCredPut('students', u, ups[u].password); if (ups[u].parentPhone) bwsContactPut(u, ups[u].parentPhone, ups[u].class); }); logActivity('add', 'Imported ' + ok + ' students from CSV'); msg.textContent = ok + ' students added.'; document.getElementById('bwsCsvText').value = ''; })
     .catch(e => { msg.textContent = 'Error: ' + e.message; });
 };
 
+
+/* v46: these buttons call their functions from the page, so they must be on window (they were only visible inside the app's closure, so the buttons did nothing) */
+window.bwsExpRun = bwsExpRun; window.bwsLedgerSave = bwsLedgerSave; window.bwsLedgerVoid = bwsLedgerVoid; window.bwsTxRender = bwsTxRender; window.bwsTxCsv = bwsTxCsv;
 
 /* ═══ v4: offline banner ═══ */
 (function () {
@@ -13797,7 +13851,58 @@ const BWSMIG = (function () {
     Object.keys(d.admins || {}).forEach(id => { count(o, 'teachersSeen'); if (!Object.keys(classMapOf((d.admins[id] || {}).classes)).length) { count(o, 'teachersWithoutClasses'); o.conflicts.push({ path: 'admins/' + id, why: 'no assigned classes (class-scoped access would be empty)' }); } });
     return o;
   }
-  return { preflight, planCredentials, planFinance, verifyFinance, finFromStudent, planContacts, planClassMap, classMapOf, planRoles, diffRoles, audOf, planNotifAud, planQuizKeys, planQuizBoard, compareAttendance, same, validKey };
+  /* 11 ▸ attendance index backfill: add MISSING attendanceByStudent/<sid>/<date> entries from the class records. Additive only: never overwrites, never deletes. */
+  function planAttIndex(d) {
+    const o = out(), idx = d.index || {}, seen = {}, OK = { present: 1, absent: 1, late: 1, leave: 1 };
+    Object.keys(d.legacy || {}).forEach(cls => Object.keys(d.legacy[cls] || {}).forEach(date => Object.keys(d.legacy[cls][date] || {}).forEach(sid => {
+      const st = (d.legacy[cls][date][sid] || {}).status, p = 'attendanceByStudent/' + sid + '/' + date;
+      count(o, 'classRecords');
+      if (!OK[st] || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !validKey(sid)) { count(o, 'skippedInvalid'); o.conflicts.push({ path: p, why: 'status, date or student id not valid for the index (not copied)' }); return; }
+      if (d.students && !d.students[sid]) { count(o, 'skippedUnknownStudent'); o.conflicts.push({ path: p, why: 'no such student record (not copied)' }); return; }
+      const sk = sid + '|' + date;
+      if (seen[sk] && seen[sk] !== cls) { count(o, 'skippedTwoClasses'); if (o.writes[p] !== undefined) { delete o.writes[p]; o.summary.toWrite--; } o.conflicts.push({ path: p, why: 'recorded in two classes (' + seen[sk] + ' and ' + cls + '); not copied' }); return; }
+      seen[sk] = cls;
+      const ix = (idx[sid] || {})[date];
+      if (ix === undefined) { o.writes[p] = st; count(o, 'toWrite'); }
+      else if (ix === st) count(o, 'alreadyInSync');
+      else { count(o, 'indexDiffers'); o.conflicts.push({ path: p, why: 'index says ' + ix + ', class record says ' + st + ' (not overwritten)' }); }
+    })));
+    o.notes.push('Adds missing index entries only. Never overwrites or deletes. It does NOT mark the index complete: that stays a manual step in the Firebase Console.');
+    return o;
+  }
+  /* 12 ▸ READ-ONLY preview of legacy fields that should later be removed. It never writes. A field is "safe to remove" only when a protected
+     copy exists and is identical; everything else is listed so it can be copied first. */
+  function planScrubPreview(d) {
+    const o = out(), same = (x, y) => JSON.stringify(x) === JSON.stringify(y), cred = (d.cred && d.cred.students) || {}, fin = d.fin || {};
+    Object.keys(d.students || {}).forEach(sid => {
+      const st = d.students[sid] || {};
+      if (has(st.password)) {
+        const cp = (cred[sid] || {}).p;
+        if (cp == null) { count(o, 'passwordNoProtectedCopy'); o.conflicts.push({ path: 'students/' + sid + '/password', why: 'no protected copy yet: run the sign-in details copy first' }); }
+        else if (String(cp) === String(st.password)) count(o, 'passwordSafeToRemove');
+        else { count(o, 'passwordDiffers'); o.conflicts.push({ path: 'students/' + sid + '/password', why: 'protected copy differs: decide which is current' }); }
+      }
+      ['feeData', 'feeLedger', 'archive'].forEach(f => {
+        if (st[f] == null) return;
+        const cp = (fin[sid] || {})[f];
+        if (cp == null) { count(o, f + 'NoProtectedCopy'); o.conflicts.push({ path: 'students/' + sid + '/' + f, why: 'no copy in studentFinance yet' }); }
+        else if (same(cp, st[f])) count(o, f + 'SafeToRemove');
+        else { count(o, f + 'Differs'); o.conflicts.push({ path: 'students/' + sid + '/' + f, why: 'studentFinance copy differs' }); }
+      });
+    });
+    Object.keys(d.quizzes || {}).forEach(id => {
+      const qs = (d.quizzes[id] || {}).questions; if (!Array.isArray(qs) && !(qs && typeof qs === 'object')) return;
+      const list = Array.isArray(qs) ? qs : Object.keys(qs).sort((a, b) => a - b).map(k => qs[k]);
+      if (!list.some(q => q && q.correct !== undefined)) return;
+      const keys = (d.quizKeys || {})[id];
+      if (keys == null) { count(o, 'quizAnswersNoKeyCopy'); o.conflicts.push({ path: 'quizzes/' + id, why: 'answers are still inside the quiz and have no quizKeys copy' }); }
+      else if (same(list.map(q => q.correct), Array.isArray(keys) ? keys : Object.keys(keys).sort((a, b) => a - b).map(k => keys[k]))) count(o, 'quizAnswersSafeToRemove');
+      else { count(o, 'quizAnswersDiffer'); o.conflicts.push({ path: 'quizzes/' + id, why: 'quizKeys copy differs' }); }
+    });
+    o.notes.push('PREVIEW ONLY: nothing is written or removed. Plaintext passwords and fee data inside student records can be read by anyone allowed to read that student record (class teachers, siblings), and quiz answers inside quizzes by students of that class. Removing them is a separate, deliberate step (see the release notes). Quiz answers must not be removed while quizzes are still graded on the phone.');
+    return o;
+  }
+  return { planScrubPreview, planAttIndex, preflight, planCredentials, planFinance, verifyFinance, finFromStudent, planContacts, planClassMap, classMapOf, planRoles, diffRoles, audOf, planNotifAud, planQuizKeys, planQuizBoard, compareAttendance, same, validKey };
 })();
 /* BWSMIG:END */
 
@@ -13896,18 +14001,8 @@ const BWSMIG = (function () {
     }).then(m => Object.keys(m));
   };
   /* fee data is mirrored by re-reading what the legacy write just stored, so every existing writer (month toggles, ledger, claims, bulk fee apply, promotion) stays untouched */
-  window.bwsFinMirror = function (sids) {
-    sids = Array.from(new Set((sids || []).filter(Boolean)));
-    if (!sids.length) return Promise.resolve(null);
-    return window.bwsDual('studentFinance mirror', async () => {
-      let recs = {};
-      if (sids.length > 6) recs = (await db.ref('students').once('value')).val() || {};
-      else for (const s of sids) { const r = await Promise.all(['feeData', 'feeLedger', 'archive'].map(f => db.ref('students/' + s + '/' + f).once('value'))); recs[s] = { feeData: r[0].val(), feeLedger: r[1].val(), archive: r[2].val() }; }
-      const up = {};
-      sids.forEach(s => { const f = BWSMIG.finFromStudent(recs[s] || {}); if (Object.keys(f).length) up['studentFinance/' + s] = f; });
-      if (Object.keys(up).length) await db.ref().update(up);
-    });
-  };
+  /* v45: fee writes go straight to studentFinance, so the old copy-back from students/* is retired. Left active it would overwrite newer finance data with the legacy fields. */
+  window.bwsFinMirror = function () { return Promise.resolve(null); };
   /* a username change moves the protected records too (admin only; teachers cannot touch finance/credentials, so the screen stops them) */
   window.bwsRenameExtras = function (oldId, newId, o) {
     const rec = allStudents[oldId] || {}, C = window.__bwsCred || { students: {} };
@@ -13967,7 +14062,7 @@ const BWSMIG = (function () {
   window.bwsQuizResultsStart = function (onData, onErr) {
     QR.onData = onData; QR.onErr = onErr;
     window.bwsSecLoad().then(sec => {
-      QR.mode = (sec.graderMode === 'server' && role() !== 'admin' && role() !== 'legacy') ? 'scoped' : 'whole'; window.__bwsQuizMode = QR.mode;
+      QR.mode = (role() !== 'admin' && role() !== 'legacy') ? 'scoped' : 'whole';   /* v43: only the admin reads every result; teachers read their classes' quizzes, students their own and siblings' */ window.__bwsQuizMode = QR.mode;
       if (QR.mode === 'whole') { QR.whole = db.ref('quizResults'); QR.whole.on('value', sn => onData(sn.val() || {}), e => onErr && onErr(e)); }
       else window.bwsQuizSyncAll();
     });
@@ -14000,6 +14095,9 @@ const BWSMIG = (function () {
 
   /* ── leaderboard helpers (server mode reads the safe projection quizBoard/<quiz>/<opaque key> = {n, s, t, c}; no usernames) ── */
   window.bwsBoardMode = () => window.__bwsQuizMode === 'scoped' && role() === 'student';
+  /* v44: a student never reads other students' marks. Rankings come only from the school server's safe board; when it has published
+     nothing, say so plainly. Nothing is estimated or filled in on the phone. */
+  window.bwsEmptyBoardHtml = () => '<div class="empty-msg"><div style="font-weight:700;color:var(--navy);margin-bottom:4px;">Leaderboard not available yet</div><div>Class rankings appear here once the school\u2019s grading server publishes them. Your own marks are in your quiz results.</div></div>';
   window.bwsMyBoardKey = qid => { const r = ((allQuizResults || {})[qid] || {})[curUser]; return r && r.bk ? r.bk : null; };
 })();
 
@@ -14031,6 +14129,8 @@ const BWSMIG = (function () {
     classmap: { label: 'Teacher class maps → admins/*/classMap', target: 'admins', load: async () => ({ d: { admins: (await val('admins')) || {} }, readable: true }), plan: BWSMIG.planClassMap },
     notifaud: { label: 'Notification audiences → notifications/*/aud', target: 'notifications', load: async () => ({ d: { notifs: (await val('notifications')) || {} }, readable: true }), plan: BWSMIG.planNotifAud },
     preflight: { label: 'Data preflight: records the stricter rules could hide (read-only)', noCopy: true, load: async () => { const [e, q, m, s, a] = await Promise.all([val('exams'), val('quizzes'), val('studyMaterials'), val('students'), val('admins')]); return { d: { exams: e || {}, quizzes: q || {}, studyMaterials: m || {}, students: s || {}, admins: a || {} }, readable: true }; }, plan: BWSMIG.preflight },
+    attindex: { label: 'Attendance index backfill → attendanceByStudent (adds missing entries only)', target: 'attendanceByStudent', load: async () => { const students = (await val('students')) || {}, legacy = {}; for (const c of CLASSES) { const v = await val('attendance/' + c); if (v) legacy[c] = v; } return { d: { students, legacy, index: (await val('attendanceByStudent')) || {} }, readable: true }; }, plan: BWSMIG.planAttIndex, verify: d => { const v = BWSMIG.compareAttendance(d); return { ok: v.complete, diffs: ['missing ' + v.totals.missingInIndex, 'different ' + v.totals.statusMismatch, 'duplicates ' + v.totals.duplicates] }; } },
+    legacyscrub: { label: 'PREVIEW: legacy passwords, fee data and quiz answers still inside student/quiz records (read-only)', noCopy: true, target: 'students', load: async () => { const [students, c, fin, quizzes, qk] = await Promise.all([val('students'), soft('credentials'), soft('studentFinance'), val('quizzes'), soft('quizKeys')]); return { d: { students: students || {}, cred: c.v || {}, fin: fin.v || {}, quizzes: quizzes || {}, quizKeys: qk.v || {} }, readable: true }; }, plan: BWSMIG.planScrubPreview },
     quizkeys: { label: 'Quiz answers → quizKeys', target: 'quizKeys', load: async () => { const [q, k] = await Promise.all([val('quizzes'), soft('quizKeys')]); return { d: { quizzes: q || {}, keys: k.v || {} }, readable: k.ok }; }, plan: BWSMIG.planQuizKeys }
   };
   const say = (name, html) => { const e = $('bwsMig-' + name); if (e) e.innerHTML = html; };
@@ -14087,7 +14187,7 @@ const BWSMIG = (function () {
     say('roles', 'Checking…');
     try {
       const [s, a, p, c, r, cur] = await Promise.all([val('students'), val('admins'), val('config/adminPass'), soft('credentials'), soft('credentialRequests'), val('roles')]);
-      const cr = c.v || {}, plan = await BWSMIG.planRoles({ hash: bwsHash, fbEmail: bwsFbEmail, students: s || {}, admins: a || {}, creds: cr, requests: r.v || {}, adminPassLegacy: p, adminPassDefault: 'admin123', allowBootstrapAdmin: false });
+      const cr = c.v || {}, plan = await BWSMIG.planRoles({ hash: bwsHash, fbEmail: bwsFbEmail, students: s || {}, admins: a || {}, creds: cr, requests: r.v || {}, adminPassLegacy: p, adminPassDefault: null, allowBootstrapAdmin: false });
       const mine = auth.currentUser ? String(auth.currentUser.email).replace(/\./g, ',') : '', d = BWSMIG.diffRoles(cur || {}, plan, mine);
       say('roles', '<b>' + d.writes + '</b> role(s) would be written · <b>' + d.removes + '</b> removed · <b>' + d.preserved + '</b> kept because no password is known · <b>' + plan.conflicts.length + '</b> account(s) with two different passwords' + (d.blocked ? ' · <span style="color:#D93025;">blocked by the safety limit</span>' : '') + '<div style="color:#5F6368;">This only shows what the automatic sync would do. It changes nothing.</div>');
     } catch (e) { say('roles', '<span style="color:#D93025;">Could not check: ' + esc(e.message) + '</span>'); }
@@ -14120,7 +14220,7 @@ const BWSMIG = (function () {
     try { return (await db.ref('roles/' + keyOf(email)).once('value')).val(); } catch (e) { return null; }
   }
   async function legacyAdminPass() {
-    try { return (await db.ref('config/adminPass').once('value')).val() || 'admin123'; } catch (e) { return null; }
+    try { return (await db.ref('config/adminPass').once('value')).val() || null; } catch (e) { return null; }   /* v42: no built-in default */
   }
 
   /* start the listeners once, and only after the role is known */
@@ -14152,7 +14252,16 @@ const BWSMIG = (function () {
     /* new nodes win when they exist; otherwise the legacy fields inside students/<id> are used (so every existing screen keeps working) */
     const apply = (rec, fin, con) => {
       const r = Object.assign({}, rec);
-      if (fin) { if (fin.feeData !== undefined) r.feeData = fin.feeData; if (fin.feeLedger !== undefined) r.feeLedger = fin.feeLedger; if (fin.archive !== undefined) r.finArchive = fin.archive; }
+      if (ROLE === 'teacher') {
+        /* v45: a teacher's phone never holds fee amounts, even while legacy copies still sit inside the student record in the database */
+        delete r.feeData; delete r.feeLedger;
+        if (r.archive && typeof r.archive === 'object') { const a = {}; Object.keys(r.archive).forEach(l => { const x = Object.assign({}, r.archive[l]); delete x.feeData; a[l] = x; }); r.archive = a; }
+      } else if (fin) {
+        /* studentFinance wins once it holds data; legacy entries stay visible until the migration copies them (ledger entries are merged by id) */
+        if (fin.feeData !== undefined) r.feeData = fin.feeData;
+        if (fin.feeLedger !== undefined) { const m = Object.assign({}, rec.feeLedger); Object.keys(fin.feeLedger || {}).forEach(id => { m[id] = Object.assign({}, m[id], fin.feeLedger[id]); }); r.feeLedger = m; }
+        if (fin.archive !== undefined) r.finArchive = fin.archive;
+      }
       if (con && con.phone) r.parentPhone = con.phone;
       return r;
     };
@@ -14226,7 +14335,8 @@ const BWSMIG = (function () {
   handleLogin = window.handleLogin = async function () {
     if (bwsLoginBusy) return;
     const user = $('loginUser').value.trim(), pass = $('loginPass').value, err = $('loginErr');
-    if (!user || !pass) { if (err) err.style.display = 'block'; return; }
+    if (!user || !pass) { if (err) { err.textContent = 'Please enter your username and password.'; err.style.display = 'block'; } return; }
+    if (err) err.textContent = 'Invalid username or password.';   /* v46 */
     if (!(window.crypto && crypto.subtle)) { alert('Sign in needs a secure (https) connection.'); return; }
     const lk = bwsLockLeft(); if (lk) { alert('Too many wrong attempts. Please try again in ' + lk + ' minute' + (lk > 1 ? 's' : '') + '.'); return; }
     bwsLoginBusy = true; typedUser = user;
@@ -14247,7 +14357,7 @@ const BWSMIG = (function () {
       if (ok) bwsLockClear();
       else {
         bwsLockFail(); if (err) err.style.display = 'block';
-        try { if (created && auth.currentUser) await auth.currentUser.delete(); } catch (e) {}
+        await bwsDropStrayAuth(created);
         try { await auth.signOut(); } catch (e) {}
         if (listening) location.reload(); else { ROLE = null; authSettled = false; bootP = null; }
       }
@@ -14264,7 +14374,7 @@ const BWSMIG = (function () {
   tryAutoLogin = window.tryAutoLogin = function () {
     if (curUser || typedUser) return;
     const sv = getSavedSession(); if (!sv || !sv.user) return;
-    if (ROLE === 'legacy') { if (sv.h) bwsHash(String(adminPass)).then(h => { if (h === sv.h) enter(null); else clearSession(); }); return; }
+    if (ROLE === 'legacy') { if (sv.h && adminPass != null) bwsHash(String(adminPass)).then(h => { if (h === sv.h) enter(null); else clearSession(); }); return; }
     if (ROLE && ROLE !== 'none') enter(null);
   };
   window.bwsEarlyEnter = function () {              // open the saved account as soon as its own data has arrived
@@ -14389,11 +14499,11 @@ const BWSMIG = (function () {
     Object.entries(allStudents).forEach(([k, st]) => {
       const f = window.bwsFeesFor(st && st.class); if (!f) return;
       const fd = st.feeData || {}, m = String(f.monthly), a = String(f.annual == null ? (fd.annualFee || '') : f.annual);
-      if (String(fd.monthlyFee || '') !== m || String(fd.annualFee || '') !== a) { ups[k + '/feeData/monthlyFee'] = m; ups[k + '/feeData/annualFee'] = a; n++; }
+      if (String(fd.monthlyFee || '') !== m || String(fd.annualFee || '') !== a) { ups['studentFinance/' + k + '/feeData'] = finFeeDataNext(k, x => { x.monthlyFee = m; x.annualFee = a; }); n++; }
     });
     if (!n) { alert('Every student already matches the saved class fees (or no class fees are saved yet).'); return; }
     if (!(await bwsConfirm('Set the monthly and annual fee of ' + n + ' student(s) to their class amount? Paid and due months are not changed. Save your settings first.', { title: 'Apply class fees', ok: 'Apply' }))) return;
-    db.ref('students').update(ups).then(() => { bwsFinMirror(Object.keys(ups).map(x => x.split('/')[0])); logActivity('edit', 'Class fees applied to ' + n + ' students'); acToast(n + ' students updated'); }).catch(e => alert('Could not update: ' + e.message));
+    db.ref().update(ups).then(() => { logActivity('edit', 'Class fees applied to ' + n + ' students'); acToast(n + ' students updated'); }).catch(e => alert('Could not update: ' + e.message));
   };
   window.bwsDuesCsv = function () {
     const rows = [['Name', 'Class', 'Username', 'Parent phone', 'Amount due', 'Due months']];
@@ -14401,23 +14511,24 @@ const BWSMIG = (function () {
       .sort((a, b) => String(a.s.class).localeCompare(String(b.s.class), undefined, { numeric:true }) || String(a.s.name).localeCompare(String(b.s.name)))
       .forEach(x => rows.push([x.s.name || '', x.s.class || '', x.s.username || '', x.s.parentPhone || '', x.t.totalDue, x.t.dueMonths.join(' ')]));
     if (rows.length === 1) { acToast('No pending dues.'); return; }
-    bwsCsvDownload('fee-dues_' + new Date().toISOString().slice(0, 10) + '.csv', rows);
+    bwsCsvDownload('fee-dues_' + bwsLocalDay() + '.csv', rows);
   };
   /* year-end promotion: archives the finished year, then starts the new one */
   window.bwsPromote = async function () {
     if (!isPrimaryAdmin()) { alert('Only the primary admin can do this.'); return; }
     const next = {}; CLASSES.forEach((c, i) => { if (i < CLASSES.length - 1) next[c] = CLASSES[i + 1]; });
-    const label = window.bwsSessionLabel().replace(/[.$#\[\]\/]/g, '-'), ups = {}; let n = 0, stay = 0, dues = 0;
+    const label = window.bwsSessionLabel().replace(/[.$#\[\]\/]/g, '-'), ups = {}, finUps = {}; let n = 0, stay = 0, dues = 0;
     Object.entries(allStudents).forEach(([k, st]) => {
       if (!st || !next[st.class]) { stay++; return; }
       n++; if (stuFeeTotalsBase(st).totalDue > 0) dues++;
-      ups[k + '/archive/' + label] = { class:st.class, results:st.results || null, feeData:st.feeData || null, remark:st.reportRemark || null, promotedAt:Date.now() };
+      ups[k + '/archive/' + label] = { class:st.class, results:st.results || null, remark:st.reportRemark || null, promotedAt:Date.now() };
+      finUps['studentFinance/' + k + '/archive/' + label] = { class: st.class, feeData: st.feeData || null, promotedAt: Date.now() };
       ups[k + '/class'] = next[st.class]; ups[k + '/results'] = null; ups[k + '/reportRemark'] = null;
       if (st.feeData) {
         const months = {}; Object.keys(st.feeData.months || {}).forEach(m => { months[m] = 'due'; });
         const f = window.bwsFeesFor(next[st.class]), fd = Object.assign({}, st.feeData, { months });
         if (f) { fd.monthlyFee = String(f.monthly); if (f.annual != null) fd.annualFee = String(f.annual); }
-        ups[k + '/feeData'] = fd;
+        finUps['studentFinance/' + k + '/feeData'] = fd;
       }
     });
     if (!n) { alert('No students to promote.'); return; }
@@ -14425,7 +14536,7 @@ const BWSMIG = (function () {
       + (dues ? dues + ' student(s) still have unpaid dues this year. Those dues will NOT carry over, so collect or note them first.\n\n' : '')
       + stay + ' student(s) in the last class stay unchanged (remove them yourself).\nA backup file downloads first.\n\nType PROMOTE to continue:';
     if ((await bwsAsk({ title: 'Promote students?', message: (msg).replace(/\s*Type PROMOTE to continue:\s*$/, ''), confirmText: 'PROMOTE', ok: 'Promote students', danger: true })) === null) return;
-    bwsBackupP().then(() => db.ref('students').update(ups))
+    bwsBackupP().then(() => { const all = Object.assign({}, finUps); Object.keys(ups).forEach(x => { all['students/' + x] = ups[x]; }); return db.ref().update(all); })
       .then(() => { const moved = {}; Object.keys(ups).forEach(x => { if (/\/class$/.test(x)) moved[x.split('/')[0]] = ups[x]; }); bwsFinMirror(Object.keys(moved)); bwsContactsSetClass(moved); logActivity('edit', 'Year-end promotion: ' + n + ' students moved up'); alert(n + ' students promoted. Now set the new academic session in School settings.'); })
       .catch(e => alert('Promotion stopped: ' + e.message));
   };
@@ -14435,7 +14546,7 @@ const BWSMIG = (function () {
   window.bwsDsRender = function () {
     const el = document.getElementById('dsList'); if (!el) return; el.innerHTML = '<p class="empty-msg">Loading\u2026</p>';
     db.ref('events').once('value').then(sn => {
-      const today = new Date().toISOString().slice(0, 10), v = sn.val() || {};
+      const today = bwsLocalDay(), v = sn.val() || {};
       const list = Object.keys(v).map(k => v[k]).filter(e => e && e.date && e.category === 'academic' && window.bwsEvFor(e)).sort((a, b) => a.date.localeCompare(b.date));
       const row = e => '<div style="display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line);"><div style="min-width:64px;font-weight:700;font-size:13px;">' + new Date(e.date).toLocaleDateString('en-IN', { weekday:'short', day:'numeric', month:'short' }) + '</div><div><div style="font-weight:600;font-size:14px;">' + esc(e.title) + '</div>' + (e.time || e.description ? '<div style="font-size:12px;color:var(--muted);">' + esc([e.time, e.description].filter(Boolean).join(' \u00B7 ')) + '</div>' : '') + '</div></div>';
       const up = list.filter(e => e.date >= today), past = list.filter(e => e.date < today).reverse();
@@ -14698,7 +14809,7 @@ const BWSMIG = (function () {
     if (r === 'student') return BY_CLASS ? multi(path, 'class', () => window.bwsMyClasses()) : multi(path, field, () => window.bwsSibs());
     if (r === 'teacher') {
       if (path === 'paymentClaims') return none;                       // teachers have no access to payment claims
-      if (path === 'leaveRequests' || path === 'students' || BY_CLASS)  // teachers read only the classes they are assigned to
+      if (path === 'leaveRequests' || path === 'students' || path === 'doubts' || path === 'questionBank' || BY_CLASS)  // teachers read only the classes they are assigned to
         return multi(path, 'class', () => window.bwsMyTeacherClasses(), path === 'students' ? { partial: true } : undefined);
     }
     return db.ref(path);
@@ -14755,18 +14866,33 @@ const BWSMIG = (function () {
     try {
       const rl = role();
       if (rl === 'admin' || rl === 'legacy' || rl === 'teacher')
+        if (rl === 'teacher') {
+          /* v42: teachers may read feeStatus only for students of their assigned classes, so listen per student (ids come from the already class-scoped student list) */
+          const FSL = {};
+          window.__bwsFSAttach = function () {
+            const ids = allStudents || {};
+            Object.keys(ids).forEach(id => {
+              if (FSL[id]) return;
+              const ref = db.ref('feeStatus/' + id), h = sn => { if (sn.val()) FS[id] = sn.val(); else delete FS[id]; fsLoaded = true; paintStatus(); };
+              FSL[id] = { ref, h };
+              ref.on('value', h, e => console.warn('feeStatus not readable for one student:', e && e.message));
+            });
+            Object.keys(FSL).forEach(id => { if (!ids[id]) { try { FSL[id].ref.off('value', FSL[id].h); } catch (e) {} delete FSL[id]; delete FS[id]; } });   // no listener is left behind for a student who left the list
+          };
+          window.__bwsFSAttach();
+        } else
         db.ref('feeStatus').on('value', sn => { FS = sn.val() || {}; fsLoaded = true; if (rl !== 'teacher') fsSoon(); paintStatus(); }, e => console.warn('feeStatus not readable:', e && e.message));
     } catch (e) { console.warn(e); }
     return r;
   };
   const _rsl = renderStuList;
-  renderStuList = window.renderStuList = function () { const r = _rsl.apply(this, arguments); fsSoon(); return r; };
+  renderStuList = window.renderStuList = function () { const r = _rsl.apply(this, arguments); if (role() === 'teacher' && window.__bwsFSAttach) window.__bwsFSAttach(); fsSoon(); return r; };
 
   /* 4 ▸ Teachers: no payment claims, receipts, collection totals or fee-editing controls. */
   const _oap = openAdminPanel;
   openAdminPanel = window.openAdminPanel = function () {
     document.body.classList.toggle('bws-teacher', !!curAdminData);
-    const r = _oap.apply(this, arguments); paintStatus(); return r;
+    const r = _oap.apply(this, arguments); if (role() === 'teacher' && window.__bwsFSAttach) window.__bwsFSAttach(); paintStatus(); return r;
   };
   const _dlo = doLogout;
   doLogout = window.doLogout = function () { document.body.classList.remove('bws-teacher'); return _dlo.apply(this, arguments); };
@@ -15426,7 +15552,7 @@ const BWSMIG = (function () {
     const n = id ? ann[id] : null, v = n || { annCat: 'general', publishDate: todayS(), audience: 'All', audienceRole: 'all' }, selCls = (v.audience && v.audience !== 'All');
     const audSel = selCls ? 'class' : (v.audienceRole || 'all');
     modal(head(n ? 'Edit announcement' : 'New announcement') + '<div class="sc-fm"><div class="sc-f"><label for="anTitle">Announcement title *</label><input id="anTitle" type="text" maxlength="100" autocomplete="off" value="' + ES(v.title || '') + '"></div>' +
-      '<div class="sc-f"><label for="anBody">Announcement message *</label><textarea id="anBody" rows="5" maxlength="1000">' + ES(v.body || '') + '</textarea></div>' +
+      '<div class="sc-f"><label for="anMsg">Announcement message *</label><textarea id="anMsg" rows="5" maxlength="1000">' + ES(v.body || '') + '</textarea></div>' +
       '<div class="sc-f"><label for="anCat">Category *</label><select id="anCat">' + ACATS.map(c => '<option value="' + c[0] + '" ' + ((v.annCat || LEG[v.category] || 'general') === c[0] ? 'selected' : '') + '>' + c[1] + '</option>').join('') + '</select></div>' +
       '<div class="sc-r2"><div class="sc-f"><label for="anPub">Publish date</label><input id="anPub" type="date" value="' + ES(v.publishDate || (v.postedAt ? ncDayKey(v.postedAt) : todayS())) + '"></div><div class="sc-f"><label for="anExp">Expiry date <small>(optional)</small></label><input id="anExp" type="date" value="' + ES(v.expiryDate || '') + '"></div></div>' +
       '<div class="sc-f"><label for="anAud">Audience</label><select id="anAud" onchange="bwsV36.annAud()">' + [['all', 'All school'], ['students', 'Students'], ['parents', 'Parents'], ['teachers', 'Teachers'], ['class', 'Selected class']].map(a => '<option value="' + a[0] + '" ' + (audSel === a[0] ? 'selected' : '') + '>' + a[1] + '</option>').join('') + '</select></div>' +
@@ -15435,7 +15561,7 @@ const BWSMIG = (function () {
   }
   async function annSave(id) {
     if (busy) return; if (!canManage()) return showErr('You do not have permission to manage announcements.');
-    const title = val('anTitle').replace(/\s+/g, ' ').trim(), body = val('anBody').trim(), cat = val('anCat'), pub = val('anPub') || todayS(), exp = val('anExp'), aud = val('anAud'), cls = val('anCls');
+    const title = val('anTitle').replace(/\s+/g, ' ').trim(), body = val('anMsg').trim(), cat = val('anCat'), pub = val('anPub') || todayS(), exp = val('anExp'), aud = val('anAud'), cls = val('anCls');
     if (!title) return showErr('Enter an announcement title.'); if (!body) return showErr('Enter the announcement message.');
     const ac = ACATS.find(c => c[0] === cat); if (!ac) return showErr('Choose a category.');
     if (!validYmd(pub)) return showErr('Choose a valid publish date.'); if (exp && !validYmd(exp)) return showErr('The expiry date is not valid.'); if (exp && exp < pub) return showErr('The expiry date cannot be before the publish date.');
