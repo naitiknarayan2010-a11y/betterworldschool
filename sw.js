@@ -10,7 +10,7 @@
    - A new sw.js activates immediately (skipWaiting + clients.claim) and removes old caches.
 
    You do NOT have to edit this file for normal updates. Changing VERSION is optional. */
-const VERSION = 'bws-1';
+const VERSION = 'bws-2';
 const CACHE = 'bws-cache-' + VERSION;
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 const NETWORK_TIMEOUT_MS = 5000;
@@ -61,6 +61,8 @@ self.addEventListener('fetch', event => {
     event.respondWith(networkFirst(req, './index.html'));
     return;
   }
+  // app code (js/css) is network-first too, so a new deploy never mixes new HTML with old scripts
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) { event.respondWith(networkFirst(req, req.url)); return; }
   event.respondWith(staleWhileRevalidate(req));
 });
 

@@ -1,18 +1,10 @@
-BETTER WORLD SCHOOL - PWA package (v12)
-=======================================
-Upload everything in this folder to the ROOT of your Netlify site. Keep the .well-known folder.
+BWS - flat deploy files (everything in one folder level, no sub-folders)
 
-  index.html            the app (v12: email/password sign-in)
-  manifest.json         app name, colours, icons
-  sw.js                 service worker (do not rename)
-  _headers              Netlify cache + assetlinks headers
-  icon-*.png            app icons (any + maskable + apple-touch)
-  privacy.html          privacy policy page (use this URL in Play Console)
-  .well-known/assetlinks.json   EDIT before deploying: package name + SHA-256 fingerprint (see below)
+NEW files (add):   app.css  app.js  boot.js  calendar-engine.js  dialogs.js
+                   finish.js  sw-register.js  ui-layer.js
+REPLACED files:    index.html  sw.js
+Keep as they are:  manifest.json, icon-192.png, icon-512.png, icon-apple-touch.png,
+                   logo.png, school-photos.js
 
-play-store/             for Play Console only - do NOT upload to Netlify
-  play-store-icon-512.png, feature-graphic-1024x500.png
-
-Play Store steps: build the .aab on pwabuilder.com, create the app in Play Console, copy the SHA-256
-from Play Console > Setup > App signing into assetlinks.json, redeploy, then open
-https://YOUR-SITE/.well-known/assetlinks.json to confirm it loads.
+GitHub steps: Add file > Upload files > select ALL 10 files together > one commit.
+(One commit = one Netlify production deploy = 15 credits, so never upload them one by one.)
